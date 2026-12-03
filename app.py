@@ -89,7 +89,7 @@ elif menu == "📸 Registrar minha folha da Agenda":
   )
 
   # Espaço para o Patrulheiro relatar o preenchimento da folha física
-   relato_patrulheiro = st.text_area(
+  relato_patrulheiro = st.text_area(
       "O que você registrou na sua folha física hoje? (Escreva o que observou,"
       " perguntou ou aprendeu):"
   )
