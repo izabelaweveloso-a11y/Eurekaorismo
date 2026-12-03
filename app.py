@@ -11,21 +11,61 @@ menu = st.sidebar.selectbox(
     ["🐝 Pergunte às Abelhas", "📸 Registrar minha folha da Agenda"],
 )
 
-
 def obter_modelo_disponivel():
-  try:
-    modelos = client.models.list().data
-    modelos_texto = [
-        m.id
-        for m in modelos
-        if "whisper" not in m.id.lower() and "guard" not in m.id.lower()
-    ]
-    if modelos_texto:
-      return modelos_texto[0]
-  except Exception:
-    pass
-  return "llama3-8b-8192"
+    try:
+        modelos = client.models.list().data
+        modelos_texto = [
+            m.id
+            for m in modelos
+            if "whisper" not in m.id.lower() and "guard" not in m.id.lower()
+        ]
+        if modelos_texto:
+            return modelos_texto[0]
+    except Exception:
+        pass
+    return "llama3-8b-8192"
 
+# --- ABA 1: PERGUNTE ÀS ABELHAS ---
+if menu == "🐝 Pergunte às Abelhas":
+    st.header("Pergunte às Abelhas 🐝")
+    st.write(
+        "Tem dúvidas sobre as abelhas, a polinização ou o ambiente da sua JOIA?"
+        " Pergunte aqui!"
+    )
+
+    pergunta_usuario = st.text_input(
+        "O que você gostaria de saber sobre as abelhas?"
+    )
+
+    if st.button("Perguntar"):
+        if pergunta_usuario:
+            with st.spinner("As abelhas estão processando a resposta..."):
+                try:
+                    modelo_ativo = obter_modelo_disponivel()
+
+                    prompt_abelhas = (
+                        "Você é uma IA especializada em abelhas e no projeto científico"
+                        " EUREKADORISMO. Responda à pergunta do Patrulheiro de forma"
+                        " educativa, inspiradora e adequada para a idade escolar. REGRAS"
+                        " DE SEGURANÇA: Nunca dê instruções para a criança abrir,"
+                        " manipular ou manejar uma colônia de abelhas por conta própria."
+                        " Lembre sempre que a observação deve ser segura e o manejo é"
+                        " restrito a adultos qualificados."
+                        f"\n\nPergunta do Patrulheiro: {pergunta_usuario}"
+                    )
+
+                    chat_completion = client.chat.completions.create(
+                        messages=[{"role": "user", "content": prompt_abelhas}],
+                        model=modelo_ativo,
+                    )
+
+                    st.markdown("### Resposta:")
+                    st.write(chat_completion.choices[0].message.content)
+
+                except Exception as e:
+                    st.error(f"Erro ao consultar a IA: {e}")
+        else:
+            st.warning("Por favor, digite uma pergunta antes de enviar.")
 
 # --- ABA 2: REGISTRAR MINHA FOLHA DA AGENDA ---
 elif menu == "📸 Registrar minha folha da Agenda":
@@ -71,7 +111,7 @@ elif menu == "📸 Registrar minha folha da Agenda":
                         f"Descrição/Relato do Patrulheiro: '{relato_patrulheiro}'\n\n"
                         "TAREFAS DA SUA ANÁLISE:\n"
                         "1. VERIFICAÇÃO DE TIPO: Analise se o conteúdo descrito combina com o tipo de folha escolhido. "
-                        "Se perceber que ele selecionou o tipo de folha errado por engano, avise-o de forma gentil e divertida.\n"
+                        "Se perceber que ele selecionou o tipo de folha errado por engano (por exemplo, colocar conteúdo de Caderno de Descobertas no Diário de Tarefas), avise-o de forma gentil e divertida.\n"
                         "2. AVALIAÇÃO DOS ELEMENTOS: Verifique quais etapas estão presentes no registro (Observação, Pergunta, Investigação, Aprendizado, Transformação, Próximo passo).\n"
                         "3. FEEDBACK E PRÓXIMO PASSO: Dê um retorno encorajador, focado em evidências e evolução, e sugira um próximo passo pedagógico."
                     )
