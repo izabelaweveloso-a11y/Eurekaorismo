@@ -6,7 +6,6 @@ client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 st.title("🌱 Sistema Inteligente do Patrulheiro Eureka")
 st.subheader("Plataforma Digital Integrada à Agenda do Patrulheiro")
 
-# Menu lateral para alternar entre as ferramentas
 menu = st.sidebar.selectbox(
     "Escolha a Ferramenta:",
     ["🐝 Pergunte às Abelhas", "📸 Registrar minha folha da Agenda"],
@@ -70,16 +69,17 @@ if menu == "🐝 Pergunte às Abelhas":
     else:
       st.warning("Por favor, digite uma pergunta antes de enviar.")
 
+
 # --- ABA 2: REGISTRAR MINHA FOLHA DA AGENDA ---
 elif menu == "📸 Registrar minha folha da Agenda":
-  st.header("Análise Inteligente do Registro da Agenda 📖")
+  st.header("Registro e Análise Inteligente da Agenda 📖")
   st.write(
-      "Selecione qual tipo de folha você preencheu e conte o que descobriu"
-      " hoje!"
+      "Envie a foto da sua folha ou descreva o que você registrou. O sistema"
+      " vai te ajudar a conferir tudo!"
   )
 
   tipo_folha = st.selectbox(
-      "Escolha o tipo de folha:",
+      "1. Qual folha da Agenda você está registrando?",
       [
           "FA01 — Diário de tarefas do dia",
           "FA04 — Caderno de Descobertas",
@@ -88,26 +88,37 @@ elif menu == "📸 Registrar minha folha da Agenda":
       ],
   )
 
-  # Espaço para o Patrulheiro relatar o preenchimento da folha física
-  relato_patrulheiro = st.text_area(
-      "O que você registrou na sua folha física hoje? (Escreva o que observou,"
-      " perguntou ou aprendeu):"
+  # Opção de envio de foto
+  foto_enviada = st.file_uploader(
+      "2. (Opcional) Tire ou envie uma foto da folha física:",
+      type=["jpg", "jpeg", "png"],
   )
 
-  if st.button("Analisar Registro"):
-    if relato_patrulheiro:
+  if foto_enviada is not None:
+    st.image(
+        foto_enviada, caption="Foto enviada pelo Patrulheiro", width=300
+    )
+
+  # Opção de descrição por texto (caso esteja sem câmera ou queira explicar melhor)
+  relato_patrulheiro = st.text_area(
+      "3. Descreva o que você escreveu ou observou na folha:"
+  )
+
+  if st.button("Analisar Registro com o Guardião"):
+    if relato_patrulheiro or foto_enviada:
       with st.spinner("O Guardião Eureka está analisando o seu registro..."):
         try:
           modelo_ativo = obter_modelo_disponivel()
 
+          # Prompt inteligente que verifica a coerência do tipo de folha
           prompt_registro = (
-              f"Você é o assistente pedagógico do projeto EUREKADORISMO. "
-              f"Um Patrulheiro enviou um registro referente à folha: {tipo_folha}. "
-              f"Relato do Patrulheiro: '{relato_patrulheiro}'\n\n"
-              "Sua tarefa é avaliar o registro de forma construtiva (focada em evolução e evidências, "
-              "sem notas punitivas). Verifique quais etapas aparecem no registro entre: "
-              "Observação, Pergunta, Investigação, Aprendizado, Transformação e Próximo passo. "
-              "Apresente um feedback acolhedor e encorajador, e sugira um próximo passo pedagógico."
+              f"Você é o assistente pedagógico e carinhoso do projeto EUREKADORISMO. "
+              f"O Patrulheiro indicou que está preenchendo a folha: '{tipo_folha}'. "
+              f"Descrição/Relato do Patrulheiro: '{relato_patrulheiro}'\n\n"
+              "TAREFAS DA SUA ANÁLISE:\n"
+              "1. VERIFICAÇÃO DE TIPO: Analise se o conteúdo descrito combina com o tipo de folha escolhido (ex: se ele colocou características de investigação no Diário de Tarefas, ou vice-versa). Se perceber que ele selecionou o tipo de folha errado por engano, avise-o de forma gentil e divertida (ex: 'Ops! Parece que esse conteúdo tem mais cara de Caderno de Descobertas do que de Diário de Tarefas!').\n"
+              "2. AVALIAÇÃO DOS ELEMENTOS: Verifique quais etapas estão presentes no registro (Observação, Pergunta, Investigação, Aprendizado, Transformação, Próximo passo).\n"
+              "3. FEEDBACK E PRÓXIMO PASSO: Dê um retorno encorajador, focado em evidências e evolução (sem notas punitivas), e sugira um próximo passo pedagógico interessante."
           )
 
           chat_completion = client.chat.completions.create(
@@ -117,6 +128,14 @@ elif menu == "📸 Registrar minha folha da Agenda":
 
           st.markdown("### 📊 Retorno do Guardião Eureka:")
           st.write(chat_completion.choices[0].message.content)
+
+        except Exception as e:
+          st.error(f"Erro ao analisar o registro: {e}")
+    else:
+      st.warning(
+          "Por favor, envie uma foto ou escreva a descrição do seu registro"
+          " antes de continuar."
+      )
 
         except Exception as e:
           st.error(f"Erro ao analisar o registro: {e}")
