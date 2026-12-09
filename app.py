@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import uuid
 from groq import Groq
 import streamlit as st
 from supabase import create_client
@@ -7,6 +8,7 @@ from supabase import create_client
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
 SENHA_GUARDIAO = st.secrets.get("SENHA_GUARDIAO", "eureka2026")
+BUCKET_FOTOS = "fotos_agenda"
 
 
 def gerar_hash_senha(senha):
@@ -34,11 +36,38 @@ def obter_modelo_visao():
   try:
     modelos = [m.id for m in client.models.list().data]
     for m in modelos:
-      if "vision" in m.lower() or "maverick" in m.lower() or "scout" in m.lower():
+      if (
+          "vision" in m.lower()
+          or "maverick" in m.lower()
+          or "scout" in m.lower()
+      ):
         return m
   except Exception:
     pass
   return obter_modelo_texto()
+
+
+def fazer_upload_foto(arquivo, usuario_slug):
+  extensao = (
+      arquivo.name.split(".")[-1].lower() if "." in arquivo.name else "jpg"
+  )
+  caminho = f"{usuario_slug}/{uuid.uuid4()}.{extensao}"
+  supabase.storage.from_(BUCKET_FOTOS).upload(
+      path=caminho,
+      file=arquivo.getvalue(),
+      file_options={"content-type": arquivo.type or "image/jpeg"},
+  )
+  return supabase.storage.from_(BUCKET_FOTOS).get_public_url(caminho)
+
+
+def extrair_url_foto(relato_texto):
+  if not relato_texto:
+    return None, relato_texto
+  marcador = "\n[FOTO_URL]: "
+  if marcador in relato_texto:
+    partes = relato_texto.split(marcador, 1)
+    return partes[1].strip(), partes[0].strip()
+  return None, relato_texto
 
 
 if "usuario_logado" not in st.session_state:
@@ -158,6 +187,7 @@ if st.session_state["usuario_logado"] is None:
 # =====================================================================
 else:
   user = st.session_state["usuario_logado"]
+  usuario_slug = user.get("usuario", "patrulheiro")
   nome_patrulheiro = user["nome_completo"]
   idade_patrulheiro = user["idade"]
   nome_joia = user.get("nome_joia", "")
@@ -224,6 +254,10 @@ else:
             "O Guardião Eureka está analisando e salvando seu registro..."
         ):
           try:
+            url_foto = None
+            if foto_enviada is not None:
+              url_foto = fazer_upload_foto(foto_enviada, usuario_slug)
+
             contexto_joia = f" (JOIA: {nome_joia})" if nome_joia else ""
             prompt_registro = (
                 "Você é o assistente pedagógico e acolhedor do projeto"
@@ -275,17 +309,23 @@ else:
               )
 
             resposta_ia = chat_completion.choices[0].message.content
+            texto_base = (
+                relato_patrulheiro
+                if relato_patrulheiro
+                else "[Registro enviado por foto]"
+            )
+            relato_para_salvar = (
+                f"{texto_base}\n[FOTO_URL]: {url_foto}"
+                if url_foto
+                else texto_base
+            )
 
             supabase.table("registros_eureka").insert({
                 "patrulheiro_nome": nome_patrulheiro,
                 "idade": int(idade_patrulheiro),
                 "nome_joia": nome_joia,
                 "tipo_folha": tipo_folha,
-                "relato": (
-                    relato_patrulheiro
-                    if relato_patrulheiro
-                    else "[Registro enviado por foto]"
-                ),
+                "relato": relato_para_salvar,
                 "analise_ia": resposta_ia,
             }).execute()
 
@@ -338,7 +378,8 @@ else:
         if st.button("✨ Gerar Análise da Minha Jornada e Recomendações"):
           with st.spinner("O Guardião está revisando todos os seus passos..."):
             resumo_historico = "\n".join([
-                f"- [{r['created_at'][:10]}] ({r['tipo_folha']}): {r['relato']}"
+                f"- [{r['created_at'][:10]}] ({r['tipo_folha']}):"
+                f" {extrair_url_foto(r['relato'])[1]}"
                 for r in registros[-15:]
             ])
             prompt_guardiao = (
@@ -388,10 +429,13 @@ else:
       if dados.data:
         for item in dados.data:
           data_formatada = item["created_at"][:10]
+          url_foto, relato_limpo = extrair_url_foto(item["relato"])
           with st.expander(f"📄 {item['tipo_folha']} — Data: {data_formatada}"):
             if item.get("nome_joia"):
               st.caption(f"🐝 JOIA: {item['nome_joia']}")
-            st.markdown(f"**Registro:** {item['relato']}")
+            if url_foto:
+              st.image(url_foto, caption="Foto da folha física", width=320)
+            st.markdown(f"**Registro:** {relato_limpo}")
             st.markdown("---")
             st.markdown(f"**Análise do Guardião:**\n{item['analise_ia']}")
       else:
@@ -490,11 +534,14 @@ else:
         st.markdown("---")
         st.subheader("🕒 Registros Recentes")
         for r in todos_registros[:5]:
+          url_foto, relato_limpo = extrair_url_foto(r["relato"])
           with st.expander(
               f"[{r['created_at'][:10]}] {r['patrulheiro_nome']} —"
               f" {r['tipo_folha']}"
           ):
-            st.write(f"**Relato:** {r['relato']}")
+            if url_foto:
+              st.image(url_foto, caption="Foto da folha física", width=280)
+            st.write(f"**Relato:** {relato_limpo}")
             st.write(f"**Retorno da IA:** {r['analise_ia']}")
 
         st.markdown("---")
@@ -518,7 +565,7 @@ else:
             with st.spinner("Sintetizando evidências de aprendizagem..."):
               texto_aluno = "\n".join([
                   f"- [{r['created_at'][:10]}] ({r['tipo_folha']}):"
-                  f" {r['relato']}"
+                  f" {extrair_url_foto(r['relato'])[1]}"
                   for r in regs_aluno
               ])
               prompt_prof = (
@@ -537,10 +584,13 @@ else:
               st.info(resp_prof.choices[0].message.content)
 
           for r in regs_aluno:
+            url_foto, relato_limpo = extrair_url_foto(r["relato"])
             with st.expander(
                 f"📄 {r['created_at'][:10]} — {r['tipo_folha']}"
             ):
-              st.markdown(f"**Relato:** {r['relato']}")
+              if url_foto:
+                st.image(url_foto, caption="Foto da folha física", width=280)
+              st.markdown(f"**Relato:** {relato_limpo}")
               st.markdown(f"**Análise e Próximo Passo:**\n{r['analise_ia']}")
         else:
           st.info("Ainda não há registros enviados pelos Patrulheiros.")
