@@ -16,33 +16,29 @@ def gerar_hash_senha(senha):
 def obter_modelo_texto():
   try:
     modelos = [m.id for m in client.models.list().data]
-    preferidos = [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "llama3-70b-8192",
-        "llama3-8b-8192",
+    bloqueados = ("whisper", "guard", "vision", "orpheus", "embed", "tts")
+    modelos_texto = [
+        m for m in modelos if not any(b in m.lower() for b in bloqueados)
     ]
-    for p in preferidos:
-      if p in modelos:
-        return p
+    if modelos_texto:
+      for m in modelos_texto:
+        if "llama" in m.lower():
+          return m
+      return modelos_texto[0]
   except Exception:
     pass
-  return "llama-3.3-70b-versatile"
+  return "llama-3.1-8b-instant"
 
 
 def obter_modelo_visao():
   try:
     modelos = [m.id for m in client.models.list().data]
-    preferidos_visao = [
-        "llama-3.2-11b-vision-preview",
-        "llama-3.2-90b-vision-preview",
-    ]
-    for p in preferidos_visao:
-      if p in modelos:
-        return p
+    for m in modelos:
+      if "vision" in m.lower() or "maverick" in m.lower() or "scout" in m.lower():
+        return m
   except Exception:
     pass
-  return "llama-3.2-11b-vision-preview"
+  return obter_modelo_texto()
 
 
 if "usuario_logado" not in st.session_state:
