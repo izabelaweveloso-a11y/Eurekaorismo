@@ -10,6 +10,18 @@ supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
 SENHA_GUARDIAO = st.secrets.get("SENHA_GUARDIAO", "eureka2026")
 BUCKET_FOTOS = "fotos_agenda"
 
+TIPOS_FOLHA = [
+    "FA01 — Diário de tarefas do dia",
+    "FA04 — Caderno de Descobertas",
+    "FA05 — Cartão da Missão",
+    "FA06 — Ficha científica de uma observação",
+    "Ficha de espécie",
+    "Banco de sementes",
+    "Livro de visitas",
+    "Registro do Encontro EUREKA (Cerimônia / Rito)",
+    "Outro registro de rotina (FA02–FA12)",
+]
+
 
 def gerar_hash_senha(senha):
   return hashlib.sha256(senha.encode()).hexdigest()
@@ -68,6 +80,68 @@ def extrair_url_foto(relato_texto):
     partes = relato_texto.split(marcador, 1)
     return partes[1].strip(), partes[0].strip()
   return None, relato_texto
+
+
+def gerar_lembrete_inteligente(registros):
+  if not registros:
+    return (
+        "🌱 Bem-vindo(a) à sua jornada! Que tal registrar hoje sua primeira"
+        " folha da Agenda (como o FA01 — Diário de tarefas do dia ou uma"
+        " observação da sua JOIA)?"
+    )
+
+  ultimo = registros[-1]
+  _, texto_ultimo = extrair_url_foto(ultimo.get("relato", ""))
+  tipo_ultimo = ultimo.get("tipo_folha", "")
+  total_joia = sum(
+      1
+      for r in registros
+      if "joia" in extrair_url_foto(r.get("relato", ""))[1].lower()
+      or "joia" in r.get("tipo_folha", "").lower()
+  )
+
+  if total_joia >= 2:
+    return (
+        "🐝 Você já tem vários registros envolvendo a JOIA! Que tal comparar o"
+        " que mudou desde os seus primeiros registros?"
+    )
+  if "Descobertas" in tipo_ultimo:
+    return (
+        "🔎 Você registrou uma descoberta recentemente! Se quiser aprofundar,"
+        " vale anotar qual foi a fonte ou o que despertou sua curiosidade."
+    )
+  if "científica" in tipo_ultimo or "observação" in tipo_ultimo.lower():
+    return (
+        "🔬 Você registrou uma observação! Que pergunta essa observação fez"
+        " surgir para você investigar?"
+    )
+  return (
+      f"📖 Seu último registro foi em {ultimo['created_at'][:10]}"
+      f" ({tipo_ultimo}). Lembre-se: constância vale mais que perfeição —"
+      " até dias sem atividade ou dúvidas podem ser registrados!"
+  )
+
+
+def montar_resumo_txt(nome_patrulheiro, idade_patrulheiro, nome_joia, registros):
+  linhas = [
+      "PORTFÓLIO DIGITAL — EUREKADORISMO",
+      f"Patrulheiro(a): {nome_patrulheiro} ({idade_patrulheiro} anos)",
+      f"JOIA: {nome_joia or 'Não informada'}",
+      f"Total de registros: {len(registros)}",
+      "=" * 50,
+      "",
+  ]
+  for item in registros:
+    url_foto, relato_limpo = extrair_url_foto(item.get("relato", ""))
+    linhas.append(f"Data: {item['created_at'][:10]}")
+    linhas.append(f"Instrumento: {item['tipo_folha']}")
+    linhas.append(f"Registro: {relato_limpo}")
+    if url_foto:
+      linhas.append(f"Foto salva: {url_foto}")
+    linhas.append(f"Análise do Guardião:\n{item.get('analise_ia', '')}")
+    linhas.append("-" * 50)
+    linhas.append("")
+  return "\n".join(linhas)
 
 
 if "usuario_logado" not in st.session_state:
@@ -218,19 +292,23 @@ else:
   if menu == "📸 Registrar minha folha da Agenda":
     st.header("Registro e Análise Inteligente da Agenda 📖")
 
+    try:
+      historico_rapido = (
+          supabase.table("registros_eureka")
+          .select("tipo_folha, relato, created_at")
+          .eq("patrulheiro_nome", nome_patrulheiro)
+          .order("created_at", desc=False)
+          .execute()
+          .data
+          or []
+      )
+      st.info(gerar_lembrete_inteligente(historico_rapido))
+    except Exception:
+      pass
+
     tipo_folha = st.selectbox(
         "1. Qual instrumento / folha da Agenda você está registrando?",
-        [
-            "FA01 — Diário de tarefas do dia",
-            "FA04 — Caderno de Descobertas",
-            "FA05 — Cartão da Missão",
-            "FA06 — Ficha científica de uma observação",
-            "Ficha de espécie",
-            "Banco de sementes",
-            "Livro de visitas",
-            "Registro do Encontro EUREKA (Cerimônia / Rito)",
-            "Outro registro de rotina (FA02–FA12)",
-        ],
+        TIPOS_FOLHA,
     )
 
     foto_enviada = st.file_uploader(
@@ -426,18 +504,64 @@ else:
           .execute()
       )
 
-      if dados.data:
-        for item in dados.data:
-          data_formatada = item["created_at"][:10]
-          url_foto, relato_limpo = extrair_url_foto(item["relato"])
-          with st.expander(f"📄 {item['tipo_folha']} — Data: {data_formatada}"):
-            if item.get("nome_joia"):
-              st.caption(f"🐝 JOIA: {item['nome_joia']}")
-            if url_foto:
-              st.image(url_foto, caption="Foto da folha física", width=320)
-            st.markdown(f"**Registro:** {relato_limpo}")
-            st.markdown("---")
-            st.markdown(f"**Análise do Guardião:**\n{item['analise_ia']}")
+      registros_usuario = dados.data or []
+      if registros_usuario:
+        col_filtro, col_busca = st.columns([1, 1])
+        with col_filtro:
+          filtro_folha = st.selectbox(
+              "Filtrar por instrumento da Agenda:",
+              ["Todos os instrumentos"] + TIPOS_FOLHA,
+          )
+        with col_busca:
+          termo_busca = st.text_input(
+              "Buscar palavra nos registros:",
+              placeholder="Ex: abelha, semente, visita...",
+          ).strip().lower()
+
+        filtrados = []
+        for item in registros_usuario:
+          _, relato_limpo = extrair_url_foto(item.get("relato", ""))
+          bate_folha = (
+              filtro_folha == "Todos os instrumentos"
+              or item.get("tipo_folha") == filtro_folha
+          )
+          bate_texto = (
+              not termo_busca
+              or termo_busca in relato_limpo.lower()
+              or termo_busca in (item.get("analise_ia") or "").lower()
+              or termo_busca in (item.get("tipo_folha") or "").lower()
+          )
+          if bate_folha and bate_texto:
+            filtrados.append(item)
+
+        resumo_txt = montar_resumo_txt(
+            nome_patrulheiro, idade_patrulheiro, nome_joia, filtrados
+        )
+        st.download_button(
+            label="📥 Baixar Resumo do Portfólio (.txt)",
+            data=resumo_txt,
+            file_name=f"portfolio_{usuario_slug}.txt",
+            mime="text/plain",
+        )
+
+        if filtrados:
+          for item in filtrados:
+            data_formatada = item["created_at"][:10]
+            url_foto, relato_limpo = extrair_url_foto(item["relato"])
+            with st.expander(
+                f"📄 {item['tipo_folha']} — Data: {data_formatada}"
+            ):
+              if item.get("nome_joia"):
+                st.caption(f"🐝 JOIA: {item['nome_joia']}")
+              if url_foto:
+                st.image(url_foto, caption="Foto da folha física", width=320)
+              st.markdown(f"**Registro:** {relato_limpo}")
+              st.markdown("---")
+              st.markdown(f"**Análise do Guardião:**\n{item['analise_ia']}")
+        else:
+          st.info(
+              "Nenhum registro corresponde ao filtro ou busca escolhida."
+          )
       else:
         st.info(
             "Nenhum registro encontrado ainda na sua conta. Que tal fazer o"
