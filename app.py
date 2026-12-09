@@ -5,6 +5,12 @@ from groq import Groq
 import streamlit as st
 from supabase import create_client
 
+st.set_page_config(
+    page_title="Sistema Inteligente do Patrulheiro Eureka",
+    page_icon="🌱",
+    layout="wide",
+)
+
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
 SENHA_GUARDIAO = st.secrets.get("SENHA_GUARDIAO", "eureka2026")
