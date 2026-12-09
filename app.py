@@ -6,6 +6,7 @@ from supabase import create_client
 
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 supabase = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+SENHA_GUARDIAO = st.secrets.get("SENHA_GUARDIAO", "eureka2026")
 
 
 def gerar_hash_senha(senha):
@@ -14,16 +15,16 @@ def gerar_hash_senha(senha):
 
 def obter_modelo_texto():
   try:
-    modelos = client.models.list().data
-    modelos_validos = [
-        m.id
-        for m in modelos
-        if "whisper" not in m.id.lower()
-        and "guard" not in m.id.lower()
-        and "vision" not in m.id.lower()
+    modelos = [m.id for m in client.models.list().data]
+    preferidos = [
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "llama3-70b-8192",
+        "llama3-8b-8192",
     ]
-    if modelos_validos:
-      return modelos_validos[0]
+    for p in preferidos:
+      if p in modelos:
+        return p
   except Exception:
     pass
   return "llama-3.3-70b-versatile"
@@ -31,10 +32,14 @@ def obter_modelo_texto():
 
 def obter_modelo_visao():
   try:
-    modelos = client.models.list().data
-    for m in modelos:
-      if "vision" in m.id.lower() or "llama-3.2-90b" in m.id.lower():
-        return m.id
+    modelos = [m.id for m in client.models.list().data]
+    preferidos_visao = [
+        "llama-3.2-11b-vision-preview",
+        "llama-3.2-90b-vision-preview",
+    ]
+    for p in preferidos_visao:
+      if p in modelos:
+        return p
   except Exception:
     pass
   return "llama-3.2-11b-vision-preview"
@@ -52,7 +57,7 @@ st.subheader("Plataforma Digital Integrada à Agenda do Patrulheiro")
 if st.session_state["usuario_logado"] is None:
   st.info(
       "👋 Olá, Patrulheiro(a)! Faça login ou crie sua conta para acessar sua"
-      " Agenda Digital e seu Portfólio."
+      " Agenda Digital, seu Portfólio e o Guardião Eureka."
   )
 
   aba_login, aba_cadastro = st.tabs(
@@ -176,8 +181,10 @@ else:
       "Escolha a Ferramenta:",
       [
           "📸 Registrar minha folha da Agenda",
+          "🧭 Meu Guardião EUREKA",
           "📂 Meu Portfólio (Histórico)",
           "🐝 Pergunte às Abelhas",
+          "🛡️ Painel do Guardião (Professor)",
       ],
   )
 
@@ -227,16 +234,20 @@ else:
                 f" EUREKADORISMO. O Patrulheiro {nome_patrulheiro}, de"
                 f" {idade_patrulheiro} anos{contexto_joia}, enviou um registro"
                 f" referente ao documento: '{tipo_folha}'. Relato escrito:"
-                f" '{relato_patrulheiro}'.\n\nDIRETRIZES:\n1. Se houver uma"
-                " imagem anexada, leia o que está escrito ou desenhado na folha"
-                " da Agenda e combine com o relato.\n2. Adapte sua linguagem"
-                f" perfeitamente para {idade_patrulheiro} anos.\n3. Confira se"
-                " o conteúdo combina com o documento escolhido e avise com"
-                " gentileza se parecer trocado.\n4. Valorize a constância (sem"
-                " notas punitivas) e identifique as etapas presentes"
-                " (Observação, Pergunta, Investigação, Aprendizado,"
-                " Transformação, Próximo passo).\n5. Sugira um próximo passo"
-                " personalizado."
+                f" '{relato_patrulheiro}'.\n\nDIRETRIZES OBRIGATÓRIAS:\n1."
+                " Responda sempre em Português do Brasil, adaptando o"
+                f" vocabulário para {idade_patrulheiro} anos.\n2. Se houver"
+                " uma imagem anexada, transcreva/descreva o que está na folha"
+                " física e integre com o relato.\n3. Confira se o conteúdo"
+                " combina com o instrumento da Agenda escolhido; se parecer"
+                " trocado, avise com gentileza.\n4. Valorize a constância"
+                " (mesmo em dias sem atividade ou com erros) e NUNCA dê nota"
+                " punitiva.\n5. Apresente um checklist visual das etapas"
+                " identificadas no registro usando ✅ (presente) ou ⬜"
+                " (oportunidade para explorar): Observação, Pergunta,"
+                " Investigação, Aprendizado, Transformação, Próximo passo.\n6."
+                " Finalize com um feedback construtivo e uma sugestão prática"
+                " de próximo passo."
             )
 
             if foto_enviada is not None:
@@ -296,7 +307,75 @@ else:
             " antes de continuar."
         )
 
-  # --- ABA 2: MEU PORTFÓLIO (HISTÓRICO) ---
+  # --- ABA 2: MEU GUARDIÃO EUREKA (ETAPA 3 - ACOMPANHAMENTO INTELIGENTE) ---
+  elif menu == "🧭 Meu Guardião EUREKA":
+    st.header("Meu Guardião EUREKA 🧭")
+    st.write(
+        "Aqui o Guardião analisa toda a sua jornada até agora, identifica"
+        " padrões nas suas descobertas e sugere os próximos passos."
+    )
+
+    try:
+      dados = (
+          supabase.table("registros_eureka")
+          .select("*")
+          .eq("patrulheiro_nome", nome_patrulheiro)
+          .order("created_at", desc=False)
+          .execute()
+      )
+
+      registros = dados.data or []
+      col1, col2, col3 = st.columns(3)
+      col1.metric("Total de Registros", len(registros))
+      descobertas = sum(1 for r in registros if "Descobertas" in r["tipo_folha"])
+      col2.metric("Descobertas", descobertas)
+      observacoes = sum(1 for r in registros if "científica" in r["tipo_folha"])
+      col3.metric("Fichas Científicas", observacoes)
+
+      if not registros:
+        st.info(
+            "Você ainda não tem registros salvos. Faça seu primeiro registro na"
+            " aba '📸 Registrar minha folha da Agenda' para o Guardião"
+            " acompanhar sua evolução!"
+        )
+      else:
+        if st.button("✨ Gerar Análise da Minha Jornada e Recomendações"):
+          with st.spinner("O Guardião está revisando todos os seus passos..."):
+            resumo_historico = "\n".join([
+                f"- [{r['created_at'][:10]}] ({r['tipo_folha']}): {r['relato']}"
+                for r in registros[-15:]
+            ])
+            prompt_guardiao = (
+                "Você é a IA 'Meu Guardião EUREKA' do projeto EUREKADORISMO."
+                f" Analise o histórico de registros do Patrulheiro"
+                f" {nome_patrulheiro} ({idade_patrulheiro} anos, JOIA:"
+                f" {nome_joia or 'não informada'}).\n\nHISTÓRICO CRONOLÓGICO"
+                f" DOS REGISTROS:\n{resumo_historico}\n\nSUA MISSÃO (em"
+                " Português do Brasil, linguagem adequada para"
+                f" {idade_patrulheiro} anos):\n1. PADRÕES E EVOLUÇÃO:"
+                " Reconheça a constância e a evolução entre os primeiros"
+                " registros e os mais recentes (sem notas punitivas).\n2."
+                " RECOMENDAÇÕES INTELIGENTES: Crie 3 recomendações conectadas"
+                " diretamente ao que ele escreveu (ex: se registrou uma"
+                " observação, pergunte que dúvida surgiu; se registrou"
+                " descoberta, sugira registrar a fonte; se tem vários registros"
+                " da JOIA, sugira comparar o que mudou).\n3. PRÓXIMO PASSO DA"
+                " JORNADA: Sugira qual folha da Agenda (FA01 a FA12, Ficha"
+                " científica, Banco de sementes, etc.) seria legal preencher a"
+                " seguir."
+            )
+
+            chat_completion = client.chat.completions.create(
+                messages=[{"role": "user", "content": prompt_guardiao}],
+                model=obter_modelo_texto(),
+            )
+            st.markdown("### 🌟 Visão do Seu Guardião:")
+            st.write(chat_completion.choices[0].message.content)
+
+    except Exception as e:
+      st.error(f"Erro ao carregar o Guardião: {e}")
+
+  # --- ABA 3: MEU PORTFÓLIO (HISTÓRICO) ---
   elif menu == "📂 Meu Portfólio (Histórico)":
     st.header("Meu Portfólio da Jornada EUREKA 🌱")
     st.write(f"Mostrando jornada oficial de: **{nome_patrulheiro}**")
@@ -327,7 +406,7 @@ else:
     except Exception as e:
       st.error(f"Erro ao buscar histórico: {e}")
 
-  # --- ABA 3: PERGUNTE ÀS ABELHAS ---
+  # --- ABA 4: PERGUNTE ÀS ABELHAS ---
   elif menu == "🐝 Pergunte às Abelhas":
     st.header("Pergunte às Abelhas 🐝")
     st.write(
@@ -345,15 +424,15 @@ else:
           try:
             prompt_abelhas = (
                 "Você é uma IA especializada em abelhas e no projeto científico"
-                " EUREKADORISMO. Responda à pergunta do Patrulheiro"
-                f" {nome_patrulheiro} (idade: {idade_patrulheiro} anos) de"
-                f" forma educativa, inspiradora e adequada para"
-                f" {idade_patrulheiro} anos. REGRAS DE SEGURANÇA: Nunca dê"
-                " instruções para a criança abrir, manipular ou manejar uma"
-                " colônia de abelhas por conta própria. Lembre sempre que a"
-                " observação deve ser segura e o manejo é restrito a adultos"
-                " qualificados.\n\nPergunta do Patrulheiro:"
-                f" {pergunta_usuario}"
+                " EUREKADORISMO. Responda sempre em Português do Brasil à"
+                f" pergunta do Patrulheiro {nome_patrulheiro} (idade:"
+                f" {idade_patrulheiro} anos) de forma educativa, inspiradora e"
+                f" adequada para {idade_patrulheiro} anos. REGRAS DE SEGURANÇA"
+                " INVIOLÁVEIS: Nunca dê instruções para a criança abrir,"
+                " manipular ou manejar uma colônia de abelhas por conta própria."
+                " Lembre sempre que a observação deve ser feita com segurança"
+                " à distância e o manejo é restrito a adultos qualificados."
+                f"\n\nPergunta do Patrulheiro: {pergunta_usuario}"
             )
 
             chat_completion = client.chat.completions.create(
@@ -368,3 +447,109 @@ else:
             st.error(f"Erro ao consultar a IA: {e}")
       else:
         st.warning("Por favor, digite uma pergunta antes de enviar.")
+
+  # --- ABA 5: PAINEL DO GUARDIÃO / PROFESSOR (ETAPA 4) ---
+  elif menu == "🛡️ Painel do Guardião (Professor)":
+    st.header("Painel do Guardião — Acompanhamento Pedagógico 🛡️")
+    st.caption(
+        "Ferramenta de acompanhamento de evidências e evolução (sem ranking"
+        " entre Patrulheiros)."
+    )
+
+    senha_prof = st.text_input(
+        "Digite o código de acesso do Guardião:", type="password"
+    )
+
+    if senha_prof == SENHA_GUARDIAO:
+      try:
+        todos_patrulheiros = (
+            supabase.table("patrulheiros").select("*").execute().data or []
+        )
+        todos_registros = (
+            supabase.table("registros_eureka")
+            .select("*")
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+
+        st.subheader("📊 Visão Geral do Projeto")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Patrulheiros Cadastrados", len(todos_patrulheiros))
+        c2.metric("Registros Realizados", len(todos_registros))
+        c3.metric(
+            "Descobertas",
+            sum(1 for r in todos_registros if "Descobertas" in r["tipo_folha"]),
+        )
+        c4.metric(
+            "Observações e Missões",
+            sum(
+                1
+                for r in todos_registros
+                if "científica" in r["tipo_folha"] or "Missão" in r["tipo_folha"]
+            ),
+        )
+
+        st.markdown("---")
+        st.subheader("🕒 Registros Recentes")
+        for r in todos_registros[:5]:
+          with st.expander(
+              f"[{r['created_at'][:10]}] {r['patrulheiro_nome']} —"
+              f" {r['tipo_folha']}"
+          ):
+            st.write(f"**Relato:** {r['relato']}")
+            st.write(f"**Retorno da IA:** {r['analise_ia']}")
+
+        st.markdown("---")
+        st.subheader("🔍 Visão Individual por Patrulheiro")
+        nomes_disponiveis = sorted(
+            list({r["patrulheiro_nome"] for r in todos_registros})
+        )
+
+        if nomes_disponiveis:
+          escolhido = st.selectbox(
+              "Selecione um Patrulheiro para acompanhar:", nomes_disponiveis
+          )
+          regs_aluno = [
+              r for r in todos_registros if r["patrulheiro_nome"] == escolhido
+          ]
+          st.write(
+              f"**Total de registros de {escolhido}:** {len(regs_aluno)}"
+          )
+
+          if st.button("📋 Gerar Síntese Pedagógica para o Guardião"):
+            with st.spinner("Sintetizando evidências de aprendizagem..."):
+              texto_aluno = "\n".join([
+                  f"- [{r['created_at'][:10]}] ({r['tipo_folha']}):"
+                  f" {r['relato']}"
+                  for r in regs_aluno
+              ])
+              prompt_prof = (
+                  "Você é um assistente pedagógico apoiando um professor"
+                  " Guardião do projeto EUREKADORISMO. Analise os registros"
+                  f" individuais do Patrulheiro {escolhido} e apresente: (1)"
+                  " Evidências de constância e curiosidade científica; (2)"
+                  " Pontos que podem ser aprofundados; (3) Sugestões de"
+                  " orientação individual para o professor conversar com ele."
+                  f" Não atribua notas.\n\nRegistros:\n{texto_aluno}"
+              )
+              resp_prof = client.chat.completions.create(
+                  messages=[{"role": "user", "content": prompt_prof}],
+                  model=obter_modelo_texto(),
+              )
+              st.info(resp_prof.choices[0].message.content)
+
+          for r in regs_aluno:
+            with st.expander(
+                f"📄 {r['created_at'][:10]} — {r['tipo_folha']}"
+            ):
+              st.markdown(f"**Relato:** {r['relato']}")
+              st.markdown(f"**Análise e Próximo Passo:**\n{r['analise_ia']}")
+        else:
+          st.info("Ainda não há registros enviados pelos Patrulheiros.")
+
+      except Exception as e:
+        st.error(f"Erro ao carregar dados do painel: {e}")
+    elif senha_prof:
+      st.error("Código do Guardião incorreto.")
